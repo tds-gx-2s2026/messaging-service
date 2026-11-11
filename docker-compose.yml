@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:18
+    container_name: messaging-postgres
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:-messaging_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-messaging_pass}
+      POSTGRES_DB: ${DB_NAME:-messaging_db}
+    ports:
+      - "${DB_PORT:-5435}:5432"
+    volumes:
+      - messaging_pg_data:/var/lib/postgresql
+      - ./docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  messaging_pg_data:
