@@ -1,0 +1,128 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: messaging-service
+  namespace: tds-group-2
+  labels:
+    app: messaging-service
+spec:
+  # Una sola réplica: las conexiones WebSocket y el registro de quién está conectado viven en
+  # memoria (ADR 0008). Con dos réplicas, un mensaje podría no llegar al socket del receptor.
+  replicas: 1
+  # Recreate: nunca hay dos pods a la vez, ni siquiera durante un deploy.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: messaging-service
+  template:
+    metadata:
+      labels:
+        app: messaging-service
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      initContainers:
+        # Migra la base con la misma imagen antes de levantar la app. En un rollback el
+        # workflow lo quita, para no correr migraciones de código anterior.
+        - name: migrate
+          # El workflow reemplaza esta referencia por el repositorio ECR y el SHA.
+          image: messaging-service:latest
+          imagePullPolicy: Always
+          command: ["alembic", "upgrade", "head"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: messaging-service-secret
+                  key: database-url
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+      containers:
+        - name: messaging-service
+          # El workflow reemplaza esta referencia por el repositorio ECR y el SHA.
+          image: messaging-service:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: messaging-service-secret
+                  key: database-url
+            - name: INTERNAL_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: messaging-service-secret
+                  key: internal-api-key
+            - name: IDENTITY_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: messaging-service-config
+                  key: identity-service-url
+            - name: IDENTITY_SERVICE_TIMEOUT_MS
+              valueFrom:
+                configMapKeyRef:
+                  name: messaging-service-config
+                  key: identity-service-timeout-ms
+            - name: SOCIAL_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: messaging-service-config
+                  key: social-service-url
+            - name: SOCIAL_SERVICE_TIMEOUT_MS
+              valueFrom:
+                configMapKeyRef:
+                  name: messaging-service-config
+                  key: social-service-timeout-ms
+            - name: NOTIFICATION_SERVICE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: messaging-service-config
+                  key: notification-service-url
+            - name: OUTBOX_DISPATCH_INTERVAL_SECONDS
+              valueFrom:
+                configMapKeyRef:
+                  name: messaging-service-config
+                  key: outbox-dispatch-interval-seconds
+            - name: WS_REVALIDATE_SECONDS
+              valueFrom:
+                configMapKeyRef:
+                  name: messaging-service-config
+                  key: ws-revalidate-seconds
+            - name: WS_MAX_CONNECTIONS_PER_USER
+              valueFrom:
+                configMapKeyRef:
+                  name: messaging-service-config
+                  key: ws-max-connections-per-user
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"

@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: messaging-service-config
+  namespace: tds-group-2
+data:
+  identity-service-url: "http://identity-service:8080"
+  identity-service-timeout-ms: "2000"
+  social-service-url: "http://social-service:8000"
+  social-service-timeout-ms: "2000"
+  # Destino del outbox de push (ADR 0007). Vacío: los pushes esperan sin enviarse.
+  notification-service-url: "http://notification-service:8000"
+  outbox-dispatch-interval-seconds: "5"
+  ws-revalidate-seconds: "60"
+  ws-max-connections-per-user: "5"
