@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from alembic import command
 from alembic.config import Config
-from app import auth, permissions
+from app import auth, permissions, profiles
 from app.database import engine
 from app.main import app
 
@@ -42,6 +42,30 @@ class FakeIdentity:
         return auth.AuthenticatedContext(user_id=uuid.UUID(token), role="USER", sid="sid")
 
 
+class FakeProfiles:
+    """Reemplaza a identity para los nombres: todos existen salvo los de `missing`."""
+
+    def __init__(self) -> None:
+        self.missing: set[uuid.UUID] = set()
+        self.unavailable = False
+        self.calls: list[list[uuid.UUID]] = []
+
+    async def resolve(self, user_ids):
+        self.calls.append(list(user_ids))
+        if self.unavailable:
+            raise profiles.ProfilesUnavailable
+        return {
+            user_id: profiles.UserSummary(
+                id=user_id,
+                username=f"@u{user_id.hex[:8]}",
+                displayName=None,
+                avatarUrl=f"/api/identity/media/{user_id}",
+            )
+            for user_id in user_ids
+            if user_id not in self.missing
+        }
+
+
 @pytest.fixture(scope="session", autouse=True)
 def migrated_database():
     with engine.begin() as connection:
@@ -74,7 +98,15 @@ def fake_identity():
 
 
 @pytest.fixture
-def client(fake_permissions, fake_identity):
+def fake_profiles():
+    fake = FakeProfiles()
+    app.dependency_overrides[profiles.get_profile_resolver] = lambda: fake
+    yield fake
+    app.dependency_overrides.pop(profiles.get_profile_resolver, None)
+
+
+@pytest.fixture
+def client(fake_permissions, fake_identity, fake_profiles):
     with TestClient(app) as test_client:
         yield test_client
 

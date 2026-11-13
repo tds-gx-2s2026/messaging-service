@@ -4,6 +4,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models import MAX_TEXT_LENGTH, Message
+from app.profiles import UserSummary
 from app.repository import ConversationSummary
 
 
@@ -66,18 +67,27 @@ class MessagePage(BaseModel):
 class ConversationResponse(BaseModel):
     id: uuid.UUID
     otherUserId: uuid.UUID
+    # Null si la cuenta está suspendida o eliminada: identity no la devuelve.
+    otherUser: UserSummary | None
     lastMessage: MessageResponse | None
     lastSeq: int
     lastReadSeq: int
     unreadCount: int
 
     @classmethod
-    def from_summary(cls, summary: ConversationSummary, user_id: uuid.UUID):
+    def from_summary(
+        cls,
+        summary: ConversationSummary,
+        user_id: uuid.UUID,
+        profiles: dict[uuid.UUID, UserSummary],
+    ):
         conversation = summary.conversation
         last_message = summary.last_message
+        other_user_id = conversation.other_participant(user_id)
         return cls(
             id=conversation.id,
-            otherUserId=conversation.other_participant(user_id),
+            otherUserId=other_user_id,
+            otherUser=profiles.get(other_user_id),
             lastMessage=MessageResponse.from_model(last_message) if last_message else None,
             lastSeq=conversation.last_seq,
             lastReadSeq=conversation.last_read_seq(user_id),
