@@ -1,8 +1,8 @@
 """Regla de CA.1 (#135) y los clientes de los servicios dueños de cada dato.
 
-Las rutas internas que usan estos clientes todavía no existen: su contrato está en
-`udesa-x/docs/specs/135-mensajes-directos.md`. Mientras tanto, no poder verificar el
-grafo social responde 503 y nadie puede enviar: nunca se permite un envío sin verificar.
+Las rutas internas que usan estos clientes las exponen social-service e identity-service; su
+contrato está en `udesa-x/docs/specs/135-mensajes-directos.md`. Si no se puede verificar el
+grafo social o las preferencias, se responde 503: nunca se permite un envío sin verificar.
 """
 
 import uuid

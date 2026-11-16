@@ -73,17 +73,24 @@ cuando CI termina bien en un push a `main`, igual que social-service y notificat
 - **Rollback**: Actions → Deploy → Run workflow con el SHA completo de un commit anterior.
   Redespliega esa imagen sin correr migraciones.
 
-### Requisitos antes del primer deploy
+### Infraestructura
+
+Todo esto ya está creado; queda como referencia para rotar credenciales o recrear el entorno.
 
 1. **Base en RDS**: `messaging_db` en `tds-group-2-db`, con el rol `messaging_owner` como dueño
    (mismo esquema que `social_owner`: sin superusuario, sin crear bases ni roles, límite de 30
-   conexiones y `CONNECT` revocado a `PUBLIC`). Se agrega al workflow "RDS - preparar bases"
-   de udesa-x ([spec #254](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/specs/254-migracion-rds.md)).
-2. **Repositorio ECR** `tds-group-2/messaging-service`, y que el rol de OIDC de GitHub Actions
-   permita este repo.
+   conexiones y `CONNECT` revocado a `PUBLIC`). La crea el workflow "RDS - preparar bases"
+   de udesa-x con el secret `MESSAGING_DB_PASSWORD`
+   ([spec #254](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/specs/254-migracion-rds.md)).
+   Si el rol todavía no existe, la migración falla con `password authentication failed for user
+   "messaging_owner"`, igual que con una contraseña equivocada.
+2. **Repositorio ECR** `tds-group-2/messaging-service`. El rol de OIDC de GitHub Actions ya
+   permite todos los repos de la organización desde `main`.
 3. **GitHub Secrets** del repo, iguales a los de social-service salvo la base:
    `AWS_ROLE_ARN`, `AWS_REGION`, `AWS_ACCOUNT_ID`, `EKS_CLUSTER_NAME`, `INTERNAL_API_KEY`
-   (el mismo de los otros servicios) y `DATABASE_URL`:
+   (el mismo de los otros servicios) y `DATABASE_URL`, con la misma contraseña que
+   `MESSAGING_DB_PASSWORD` de udesa-x. El Secret de Kubernetes se genera en cada deploy, así que
+   después de cambiar uno de estos secrets hay que correr Deploy a mano:
 
    ```text
    postgresql://messaging_owner:<contraseña>@tds-group-2-db.cze2woweg3po.us-east-2.rds.amazonaws.com:5432/messaging_db?sslmode=verify-full&sslrootcert=/app/certs/rds-us-east-2-bundle.pem
@@ -92,9 +99,23 @@ cuando CI termina bien en un push a `main`, igual que social-service y notificat
    La imagen trae las CA de RDS de us-east-2 en `/app/certs/rds-us-east-2-bundle.pem`
    (`config/rds/` en el repo); `tests/unit/test_rds_ca_bundle.py` falla si deja de incluir la
    CA vigente de la instancia.
-4. Que el Gateway y identity apunten a `http://messaging-service:8000`. El ConfigMap del
-   Gateway ya lo tiene; el de identity, con el PR de la #135 (aviso de baja).
+4. Que el Gateway y identity apunten a `http://messaging-service:8000`: el Gateway con
+   udesa-x#274 y identity con su PR de la #135 (aviso de baja).
 
 ## Estado
 
-Las rutas internas de social, identity y notification que usa este servicio todavía no existen ([spec #135](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/specs/135-mensajes-directos.md#contratos-internos-que-faltan)), así que por ahora los envíos reales responden `503`.
+Desplegado en EKS desde el 16/11/2026, con la migración `0001_initial` aplicada en RDS. Para
+usarlo de punta a punta faltan PRs de la #135 en otros repos
+([spec #135](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/specs/135-mensajes-directos.md#estado-de-las-dependencias)):
+
+| Pieza | Dónde | Mientras no se despliega |
+|---|---|---|
+| Rutas REST y WebSocket en el Gateway | udesa-x#274 | La app recibe `404` |
+| `GET /internal/users/:a/relationship/:b` | social-service, `feat/135-relacion-dm` | Abrir una conversación o enviar responde `503` |
+| `GET /internal/users/:id/dm-preferences` y aviso de baja | identity-service, `feat/135-dm-identity` | Abrir o enviar responde `503`, y una baja no borra los mensajes |
+| `POST /internal/push-events` | notification-service, `feat/135-push-mensajes` | Los pushes quedan en el outbox y se reintentan cada 10 minutos; salen cuando se despliega |
+| Pantallas de mensajes | udesa-x-mobile, `feat/135-mensajes-directos` | No hay forma de usarlo desde la app |
+
+Falta además la prueba detrás del ALB real y el push en un build de Android. Hasta
+[#81](https://github.com/tds-gx-2s2026/udesa-x/issues/81), identity responde siempre
+`allowDmsFromAnyone: false`, así que solo se puede escribir con follow mutuo.
