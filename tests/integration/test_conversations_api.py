@@ -223,3 +223,49 @@ def test_account_deletion_removes_their_messages_and_is_idempotent(client):
 
     again = client.post(f"/internal/users/{ANA}/deleted", headers=key)
     assert again.json() == {"deletedMessages": 0, "deletedConversations": 0}
+
+
+def test_conversations_include_the_other_user_resolved_in_one_batch(client, fake_profiles):
+    with_beto = open_conversation(client, ANA, BETO)
+    with_carla = open_conversation(client, ANA, CARLA)
+    send(client, BETO, with_beto, "hola")
+    send(client, CARLA, with_carla, "hola")
+    fake_profiles.calls.clear()
+
+    items = client.get("/conversations", headers=bearer(ANA)).json()["items"]
+
+    assert {item["otherUser"]["id"] for item in items} == {str(BETO), str(CARLA)}
+    assert items[0]["otherUser"]["username"] == f"@u{CARLA.hex[:8]}"
+    # Una sola llamada a identity por página, no una por conversación.
+    assert len(fake_profiles.calls) == 1
+
+
+def test_opening_returns_the_other_user(client):
+    response = client.post("/conversations", json={"recipientId": str(BETO)}, headers=bearer(ANA))
+
+    assert response.json()["otherUser"]["id"] == str(BETO)
+
+
+def test_a_suspended_or_deleted_account_comes_as_null(client, fake_profiles):
+    conversation = open_conversation(client, ANA, BETO)
+    send(client, BETO, conversation, "hola")
+    fake_profiles.missing.add(BETO)
+
+    item = client.get("/conversations", headers=bearer(ANA)).json()["items"][0]
+
+    assert item["otherUserId"] == str(BETO)
+    assert item["otherUser"] is None
+
+
+def test_identity_down_for_profiles_returns_503(client, fake_profiles):
+    conversation = open_conversation(client, ANA, BETO)
+    send(client, BETO, conversation, "hola")
+    fake_profiles.unavailable = True
+
+    assert client.get("/conversations", headers=bearer(ANA)).status_code == 503
+    assert (
+        client.post(
+            "/conversations", json={"recipientId": str(CARLA)}, headers=bearer(ANA)
+        ).status_code
+        == 503
+    )

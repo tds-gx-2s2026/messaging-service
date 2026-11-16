@@ -8,6 +8,7 @@ from app.database import in_db
 from app.hub import ConnectionRegistry, get_hub
 from app.models import Conversation
 from app.permissions import PermissionChecker, PermissionsUnavailable, get_permission_checker
+from app.profiles import ProfileResolver, ProfilesUnavailable, UserSummary, get_profile_resolver
 from app.schemas import (
     ConversationPage,
     ConversationResponse,
@@ -35,6 +36,15 @@ async def _require_can_send(
         raise HTTPException(status_code=403, detail="You cannot message this user")
 
 
+async def _profiles(
+    resolver: ProfileResolver, user_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, UserSummary]:
+    try:
+        return await resolver.resolve(user_ids)
+    except ProfilesUnavailable:
+        raise HTTPException(status_code=503, detail="Identity service unavailable")
+
+
 async def _require_conversation(conversation_id: uuid.UUID, user_id: uuid.UUID) -> Conversation:
     conversation = await in_db(repository.get_conversation_for, conversation_id, user_id)
     if conversation is None:
@@ -48,6 +58,7 @@ async def open_conversation(
     body: OpenConversationRequest,
     user: AuthenticatedContext = Depends(get_current_user),
     checker: PermissionChecker = Depends(get_permission_checker),
+    resolver: ProfileResolver = Depends(get_profile_resolver),
 ) -> ConversationResponse:
     if body.recipientId == user.user_id:
         raise HTTPException(status_code=422, detail="You cannot message yourself")
@@ -56,7 +67,8 @@ async def open_conversation(
         repository.get_or_create_conversation, user.user_id, body.recipientId
     )
     summary = repository.ConversationSummary(conversation, None, 0)
-    return ConversationResponse.from_summary(summary, user.user_id)
+    profiles = await _profiles(resolver, [body.recipientId])
+    return ConversationResponse.from_summary(summary, user.user_id, profiles)
 
 
 @router.get("", response_model=ConversationPage)
@@ -64,6 +76,7 @@ async def list_conversations(
     limit: int = Query(default=20, ge=1, le=MAX_CONVERSATION_PAGE),
     cursor: str | None = Query(default=None, max_length=256),
     user: AuthenticatedContext = Depends(get_current_user),
+    resolver: ProfileResolver = Depends(get_profile_resolver),
 ) -> ConversationPage:
     try:
         summaries, next_cursor = await in_db(
@@ -71,8 +84,11 @@ async def list_conversations(
         )
     except repository.InvalidCursor:
         raise HTTPException(status_code=422, detail="Invalid cursor")
+    profiles = await _profiles(
+        resolver, [s.conversation.other_participant(user.user_id) for s in summaries]
+    )
     return ConversationPage(
-        items=[ConversationResponse.from_summary(s, user.user_id) for s in summaries],
+        items=[ConversationResponse.from_summary(s, user.user_id, profiles) for s in summaries],
         nextCursor=next_cursor,
     )
 
