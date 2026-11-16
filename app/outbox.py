@@ -1,8 +1,9 @@
 """Manda el outbox de push a notification-service (ADR 0007).
 
-La ruta de destino (`POST /internal/push-events`) todavía no existe: el contrato está en
-`udesa-x/docs/specs/135-mensajes-directos.md`. Con `NOTIFICATION_SERVICE_URL` vacío el
-proceso no arranca y los eventos esperan, igual que en social-service.
+La ruta de destino es `POST /internal/push-events`; el contrato está en
+`udesa-x/docs/specs/135-mensajes-directos.md`. Si notification-service no responde o rechaza
+el evento, se reintenta con espera creciente. Con `NOTIFICATION_SERVICE_URL` vacío el proceso
+no arranca y los eventos esperan, igual que en social-service.
 """
 
 import asyncio
