@@ -50,6 +50,14 @@ same `404`. Service-to-service routes live under `/internal` and require
 `X-Internal-Api-Key`. If identity cannot be established, fail closed, including
 for open WebSocket connections.
 
+## Deployment
+
+CI and deploy follow social-service and notification-service: the image is published to ECR
+by commit SHA and `k8s/deployment.yaml` runs migrations in the `migrate` initContainer.
+Keep `replicas: 1`, `strategy: Recreate` and a single uvicorn worker while connections live in
+memory (ADR 0008). Secrets come from GitHub Secrets through `k8s/secret.template.yaml`; never
+commit real values. The database URL uses `sslmode=verify-full` with the bundled RDS CA.
+
 ## Testing
 
 Unit tests live in `tests/unit/` and need nothing external. Integration tests in
