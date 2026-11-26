@@ -7,7 +7,7 @@ on:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tds]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,7 +22,7 @@ jobs:
   # (envío, seq, outbox, WebSocket) se prueba contra PostgreSQL real, con identity, social y
   # notification reemplazados por fakes. No hace falta levantar otros servicios.
   tests:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tds]
     services:
       postgres:
         image: postgres:18
@@ -49,7 +49,7 @@ jobs:
         run: pytest tests --cov=app --cov-report=term-missing --cov-fail-under=85
 
   docker:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tds]
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t messaging-service .
