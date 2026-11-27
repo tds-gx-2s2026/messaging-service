@@ -3,8 +3,10 @@
 Mensajes directos de UdeSA-X: conversaciones, historial, estado de lectura y entrega en tiempo real por WebSocket.
 
 - Decisiones: [ADR 0008](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/adr/0008-mensajes-directos-en-servicio-propio-con-websockets.md)
-- Contrato y lo que falta: [spec #135](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/specs/135-mensajes-directos.md)
+- Contrato: [spec #135](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/specs/135-mensajes-directos.md)
 - Para la app: [guía del WebSocket](docs/websocket-mobile.md)
+
+Las reglas para trabajar en el repo están en [AGENTS.md](AGENTS.md).
 
 ## Levantarlo
 
@@ -99,23 +101,16 @@ Todo esto ya está creado; queda como referencia para rotar credenciales o recre
    La imagen trae las CA de RDS de us-east-2 en `/app/certs/rds-us-east-2-bundle.pem`
    (`config/rds/` en el repo); `tests/unit/test_rds_ca_bundle.py` falla si deja de incluir la
    CA vigente de la instancia.
-4. Que el Gateway y identity apunten a `http://messaging-service:8000`: el Gateway con
-   udesa-x#274 y identity con su PR de la #135 (aviso de baja).
+4. Que el Gateway y identity apunten a `http://messaging-service:8000` (`MESSAGING_SERVICE_URL`):
+   el Gateway para las rutas de la app e identity para el aviso de baja.
 
 ## Estado
 
-Desplegado en EKS desde el 16/11/2026, con la migración `0001_initial` aplicada en RDS. Para
-usarlo de punta a punta faltan PRs de la #135 en otros repos
-([spec #135](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/specs/135-mensajes-directos.md#estado-de-las-dependencias)):
+Desplegado en EKS desde el 16/11/2026, con la migración `0001_initial` aplicada en RDS. Lo que
+necesita de los otros repos (rutas en el Gateway, relación en social, preferencias y aviso de baja
+en identity, push en notification y las pantallas de la app) está en `main`, y la app ya chatea
+contra producción ([spec #135](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/specs/135-mensajes-directos.md#estado-de-las-dependencias)).
 
-| Pieza | Dónde | Mientras no se despliega |
-|---|---|---|
-| Rutas REST y WebSocket en el Gateway | udesa-x#274 | La app recibe `404` |
-| `GET /internal/users/:a/relationship/:b` | social-service, `feat/135-relacion-dm` | Abrir una conversación o enviar responde `503` |
-| `GET /internal/users/:id/dm-preferences` y aviso de baja | identity-service, `feat/135-dm-identity` | Abrir o enviar responde `503`, y una baja no borra los mensajes |
-| `POST /internal/push-events` | notification-service, `feat/135-push-mensajes` | Los pushes quedan en el outbox y se reintentan cada 10 minutos; salen cuando se despliega |
-| Pantallas de mensajes | udesa-x-mobile, `feat/135-mensajes-directos` | No hay forma de usarlo desde la app |
-
-Falta además la prueba detrás del ALB real y el push en un build de Android. Hasta
-[#81](https://github.com/tds-gx-2s2026/udesa-x/issues/81), identity responde siempre
-`allowDmsFromAnyone: false`, así que solo se puede escribir con follow mutuo.
+Falta probar el WebSocket detrás del ALB y el push en un build de Android contra EKS. Hasta
+[#81](https://github.com/tds-gx-2s2026/udesa-x/issues/81), identity responde siempre `allowDmsFromAnyone: false`, así que solo
+se puede escribir con follow mutuo.
