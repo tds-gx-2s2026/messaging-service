@@ -7,7 +7,8 @@ on:
 
 jobs:
   lint:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tds]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,7 +23,8 @@ jobs:
   # (envío, seq, outbox, WebSocket) se prueba contra PostgreSQL real, con identity, social y
   # notification reemplazados por fakes. No hace falta levantar otros servicios.
   tests:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tds]
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:18
@@ -31,14 +33,16 @@ jobs:
           POSTGRES_PASSWORD: messaging_pass
           POSTGRES_DB: messaging_db_test
         ports:
-          - 5432:5432
+          - 5432
         options: >-
           --health-cmd "pg_isready -U messaging_user -d messaging_db_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      # Base descartable del job: los tests de integración la borran al empezar.
-      TEST_DATABASE_URL: postgresql://messaging_user:messaging_pass@localhost:5432/messaging_db_test
     steps:
+      # Puerto del host elegido por Docker: un puerto fijo choca con lo que el runner
+      # propio tenga escuchando (corre con --network host).
+      # Base descartable del job: los tests de integración la borran al empezar.
+      - name: Export test database URL
+        run: echo "TEST_DATABASE_URL=postgresql://messaging_user:messaging_pass@localhost:${{ job.services.postgres.ports['5432'] }}/messaging_db_test" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -49,7 +53,8 @@ jobs:
         run: pytest tests --cov=app --cov-report=term-missing --cov-fail-under=85
 
   docker:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, tds]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t messaging-service .
