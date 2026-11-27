@@ -35,6 +35,37 @@ Corré una sola instancia con un solo worker: las conexiones viven en memoria. L
 | `WS_REVALIDATE_SECONDS` | `60` | Cada cuánto se revalida la sesión de una conexión abierta |
 | `WS_MAX_CONNECTIONS_PER_USER` | `5` | Pasado el tope, se cierra la conexión más vieja |
 
+## Observabilidad
+
+Con `OTEL_ENABLED=true`, el servicio continúa el trace del Gateway en HTTP y en el handshake
+WebSocket. Instrumenta PostgreSQL vía SQLAlchemy y las llamadas httpx a Identity, Social y
+Notification con W3C TraceContext (sin baggage). Cada evento del outbox tiene un span propio.
+`/health` queda excluido. El cierre de los SDKs tiene un tope total de 5 s.
+
+Los logs JSON de stdout y OTLP incluyen `trace_id` y `span_id` cuando hay un span activo,
+la plantilla sin interpolar y, cuando corresponde, `error_type` y `error_code`. Se excluyen
+headers, bodies, SQL, argumentos, textos de excepciones y contenido de mensajes.
+
+| Métrica | Etiquetas y alcance |
+|---|---|
+| `http.server.requests` | `http.request.method`, `http.route` (ruta plantilla), `http.response.status_code`. Incluye el handshake WebSocket y su status HTTP (`101` si se abre). |
+| `http.server.request.duration` | Las mismas etiquetas. Histograma en segundos de requests HTTP, sin WebSocket. |
+| `messaging.websocket.connections` | Sin etiquetas. Conexiones abiertas en el proceso. |
+| `messaging.push_outbox.dispatches` | Etiqueta `outcome` con `sent` si Notification aceptó el envío, `retry` si se programa un reintento o `failed` si se descarta el evento o falla el despacho con un error inesperado. |
+
+| Variable | Default / uso |
+|---|---|
+| `OTEL_ENABLED` | `false` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Base HTTPS de Grafana, sin credenciales, query ni fragmento. Se agrega `/v1/{traces,metrics,logs}`. |
+| `OTEL_EXPORTER_OTLP_AUTHORIZATION` | `Basic <base64>` |
+| `OTEL_TRACES_SAMPLER_ARG` | `1`. Ratio raíz entre 0 y 1. Respeta el muestreo del padre. |
+| `OTEL_DEPLOYMENT_ENVIRONMENT` | `production` |
+| `APP_VERSION` | `unknown`. En EKS toma el SHA de la label del pod. |
+
+El deploy toma la variable de GitHub `OTEL_ENABLED` y los Secrets `GRAFANA_OTLP_ENDPOINT`
+y `GRAFANA_OTLP_AUTHORIZATION`. Si se habilita con configuración inválida, el servicio falla
+al arrancar con un error sin valores. [ADR 0009](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/adr/0009-observabilidad-en-grafana-cloud.md).
+
 ## Tests
 
 Los unitarios no necesitan nada externo. Los de integración usan `TEST_DATABASE_URL` y **borran esa base** al empezar.
