@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import in_db
 from app.models import PushOutbox
+from app.observability import Telemetry
 
 log = logging.getLogger(__name__)
 
@@ -156,8 +157,24 @@ def save_results(
     db.commit()
 
 
+async def _dispatch_event(
+    event: ClaimedEvent, usernames: dict[str, str] | None, send: Sender
+) -> str:
+    if usernames is None:
+        return "retry"
+    username = usernames.get(str(event.actor_id))
+    if username is None:
+        # Cuenta suspendida o eliminada: ya no corresponde avisar.
+        return "failed"
+    return "sent" if await send(build_payload(event, username)) else "retry"
+
+
 async def dispatch_batch(
-    send: Sender, resolve_usernames: UsernameResolver, now: datetime | None = None
+    send: Sender,
+    resolve_usernames: UsernameResolver,
+    now: datetime | None = None,
+    *,
+    telemetry: Telemetry | None = None,
 ) -> dict[str, int]:
     """Una vuelta, sin tener filas bloqueadas ni una transacción abierta durante la red."""
     moment = now or datetime.now(UTC)
@@ -171,28 +188,32 @@ async def dispatch_batch(
             usernames = await resolve_usernames(sorted({str(e.actor_id) for e in claimed}))
         except Exception as error:  # identity caído o respuesta inválida
             log.warning("No se pudieron resolver los usernames: %s", type(error).__name__)
-            failed = claimed
-        else:
-            for event in claimed:
-                username = usernames.get(str(event.actor_id))
-                if username is None:
-                    # Cuenta suspendida o eliminada: ya no corresponde avisar.
-                    dropped.append(event.event_id)
-                elif await send(build_payload(event, username)):
-                    sent.append(event.event_id)
-                else:
-                    failed.append(event)
+            usernames = None
+
+        for event in claimed:
+            if telemetry is None:
+                outcome = await _dispatch_event(event, usernames, send)
+            else:
+                outcome = await telemetry.trace_push_dispatch(
+                    _dispatch_event, event, usernames, send
+                )
+            if outcome == "sent":
+                sent.append(event.event_id)
+            elif outcome == "retry":
+                failed.append(event)
+            else:
+                dropped.append(event.event_id)
 
     await in_db(save_results, sent, failed, dropped, moment)
     return {"sent": len(sent), "retry": len(failed), "dropped": len(dropped)}
 
 
-async def run_dispatcher() -> None:
+async def run_dispatcher(telemetry: Telemetry | None = None) -> None:
     send = http_sender()
     resolve_usernames = http_username_resolver()
     while True:
         try:
-            await dispatch_batch(send, resolve_usernames)
+            await dispatch_batch(send, resolve_usernames, telemetry=telemetry)
         except asyncio.CancelledError:
             raise
         except Exception:
