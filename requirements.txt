@@ -7,3 +7,8 @@ python-dotenv==1.0.1
 SQLAlchemy==2.0.36
 uvicorn==0.32.0
 websockets==13.1
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-http==1.45.2
+opentelemetry-instrumentation-asgi==0.66b2
+opentelemetry-instrumentation-sqlalchemy==0.66b2
+opentelemetry-instrumentation-httpx==0.66b2
