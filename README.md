@@ -1,5 +1,7 @@
 # messaging-service
 
+[![Cobertura de tests](https://github.com/tds-gx-2s2026/messaging-service/raw/badges/coverage.svg)](https://github.com/tds-gx-2s2026/messaging-service/actions/workflows/ci.yml)
+
 Mensajes directos de UdeSA-X: conversaciones, historial, estado de lectura y entrega en tiempo real por WebSocket.
 
 - Decisiones: [ADR 0008](https://github.com/tds-gx-2s2026/udesa-x/blob/main/docs/adr/0008-mensajes-directos-en-servicio-propio-con-websockets.md)

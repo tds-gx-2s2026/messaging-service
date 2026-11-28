@@ -50,7 +50,40 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - name: Tests unitarios y de integración, con gate de cobertura (85%)
-        run: pytest tests --cov=app --cov-report=term-missing --cov-fail-under=85
+        run: pytest tests --cov=app --cov-report=term-missing --cov-report=json:coverage.json --cov-fail-under=85
+      - name: Tests del script del badge
+        run: .github/scripts/coverage-badge.test.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.json
+
+  # Badge de cobertura del README (udesa-x#220). Solo en push a main y solo si
+  # el gate paso: publica en la rama `badges` el total que calculo pytest-cov.
+  # Es el unico job con permiso de escritura; los PRs no tocan el badge.
+  coverage-badge:
+    needs: tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, tds]
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: coverage-badge
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # El script compara el commit medido con el que ya muestra el badge.
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-report
+          path: ${{ runner.temp }}/coverage
+      - name: Publicar el badge en la rama badges
+        run: |
+          pct=$(jq -e '.totals.percent_covered' "$RUNNER_TEMP/coverage/coverage.json")
+          .github/scripts/coverage-badge.sh publish "$pct"
 
   docker:
     runs-on: [self-hosted, tds]
